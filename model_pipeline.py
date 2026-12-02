@@ -11,6 +11,18 @@ from sklearn.svm import LinearSVC
 from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
 
 
+import mlflow
+import mlflow.sklearn
+
+mlflow.set_tracking_uri("http://127.0.0.1:5000")
+mlflow.set_experiment("churn_prediction")
+
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from sklearn.metrics import ConfusionMatrixDisplay
+
 def prepare_data(filepath: str, test_size: float = 0.2, random_state: int = 42):
     """
     Charge, nettoie, encode, splitte et normalise les données.
@@ -51,8 +63,13 @@ def train_model(X_train, y_train):
     Entraîne le modèle LinearSVC.
     """
     print("\n--- 2. Entraînement du modèle ---")
-    model = LinearSVC(random_state=42, max_iter=10000)
+    params = {"random_state": 42, "max_iter": 10000}
+    model = LinearSVC(**params)
     model.fit(X_train, y_train)
+
+    mlflow.log_params(params)
+    mlflow.log_param("model_type", "LinearSVC")
+
     print("Entraînement terminé !")
     return model
 
@@ -69,6 +86,25 @@ def evaluate_model(model, X_test, y_test):
     print("\nRapport de classification :\n", classification_report(y_test, y_pred))
     print("Matrice de confusion :\n", confusion_matrix(y_test, y_pred))
 
+    # MLflow : métriques
+    report = classification_report(y_test, y_pred, output_dict=True)
+    mlflow.log_metric("accuracy", acc)
+    mlflow.log_metric("precision_churn", report["1"]["precision"])
+    mlflow.log_metric("recall_churn", report["1"]["recall"])
+    mlflow.log_metric("f1_churn", report["1"]["f1-score"])
+
+    # MLflow : matrice de confusion en image
+    ConfusionMatrixDisplay.from_predictions(y_test, y_pred)
+    plt.title("Matrice de confusion")
+    plt.savefig("confusion_matrix.png")
+    plt.close()
+    mlflow.log_artifact("confusion_matrix.png", artifact_path="plots")
+
+    # MLflow : modèle
+    mlflow.sklearn.log_model(model, "model")
+
+    return acc
+
 
 def save_model(model, scaler, features, path: str = "model.joblib"):
     """
@@ -76,8 +112,8 @@ def save_model(model, scaler, features, path: str = "model.joblib"):
     """
     print(f"\n--- 4. Sauvegarde du modèle dans '{path}' ---")
     joblib.dump({"model": model, "scaler": scaler, "features": features}, path)
+    mlflow.log_artifact(path)
     print("Modèle sauvegardé avec succès !")
-
 
 def load_model(path: str = "model.joblib"):
     """
@@ -86,3 +122,10 @@ def load_model(path: str = "model.joblib"):
     print(f"\n--- Chargement du modèle depuis '{path}' ---")
     data = joblib.load(path)
     return data["model"], data["scaler"], data["features"]
+
+# À la fin de evaluate_model
+ConfusionMatrixDisplay.from_predictions(y_test, y_pred)
+plt.title("Matrice de confusion")
+plt.savefig("confusion_matrix.png")
+plt.close()
+mlflow.log_artifact("confusion_matrix.png", artifact_path="plots")

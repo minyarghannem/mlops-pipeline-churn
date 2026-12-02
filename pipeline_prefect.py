@@ -1,7 +1,7 @@
 import subprocess
 import argparse
 import sys
-
+import mlflow
 
 from prefect import flow, task
 from model_pipeline import (
@@ -108,14 +108,18 @@ def task_evaluate_model(model, X_test, y_test):
 
 @task
 def start_api():
-    subprocess.Popen([
-        sys.executable,
-        "-m",
-        "uvicorn",
-        "app:app",
-        "--host", "0.0.0.0",
-        "--port", "8000"
-    ])
+    subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "uvicorn",
+            "app:app",
+            "--host",
+            "0.0.0.0",
+            "--port",
+            "8000",
+        ]
+    )
 
     print("FastAPI started successfully")
 
@@ -172,6 +176,15 @@ def api():
     start_api()
 
 
+@flow
+def training_flow():
+    with mlflow.start_run():
+        X_train, X_test, y_train, y_test, scaler, features = prepare_data("churn.csv")
+        model = train_model(X_train, y_train)
+        evaluate_model(model, X_test, y_test)
+        save_model(model, scaler, features)
+
+
 # ==========================================
 # EXÉCUTION VIA CLI
 # ==========================================
@@ -195,4 +208,4 @@ if __name__ == "__main__":
     elif args.flow == "code":
         code_flow()
     elif args.flow == "api":
-    	api()
+        api()
