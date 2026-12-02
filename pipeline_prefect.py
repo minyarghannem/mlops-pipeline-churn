@@ -1,5 +1,8 @@
-import argparse
 import subprocess
+import argparse
+import sys
+
+
 from prefect import flow, task
 from model_pipeline import (
     prepare_data,
@@ -12,6 +15,18 @@ from model_pipeline import (
 # ==========================================
 # TÂCHES (TASKS)
 # ==========================================
+
+
+@task
+def git_pull():
+    """Récupère la dernière version du code depuis le dépôt distant."""
+    print("--- Mise à jour du code depuis Git ---")
+    result = subprocess.run(
+        ["git", "pull"], capture_output=True, text=True, check=False
+    )
+    print(result.stdout)
+    if result.stderr:
+        print(result.stderr)
 
 
 @task
@@ -91,6 +106,20 @@ def task_evaluate_model(model, X_test, y_test):
     return evaluate_model(model, X_test, y_test)
 
 
+@task
+def start_api():
+    subprocess.Popen([
+        sys.executable,
+        "-m",
+        "uvicorn",
+        "app:app",
+        "--host", "0.0.0.0",
+        "--port", "8000"
+    ])
+
+    print("FastAPI started successfully")
+
+
 # ==========================================
 # FLOWS
 # ==========================================
@@ -125,13 +154,22 @@ def evaluate_flow():
 @flow(name="all")
 def all_flow():
     """Flow global qui exécute tout"""
-    # On lance les vérifications de code d'abord
+
+    # NOUVEAU : Étape 0 - Récupération du code depuis Git
+    git_pull()
+
+    # Ensuite, on lance le reste du pipeline
     code_flow()
-    # Puis le pipeline ML
+
     X_train, X_test, y_train, y_test = task_prepare_data("Churn_Modelling.csv")
     model = task_train_model(X_train, y_train)
     task_save_model(model)
     task_evaluate_model(model, X_test, y_test)
+
+
+@flow(name="api")
+def api():
+    start_api()
 
 
 # ==========================================
@@ -142,7 +180,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--flow",
         type=str,
-        choices=["all", "train", "evaluate", "code"],
+        choices=["all", "train", "evaluate", "code", "api"],
         required=True,
         help="Choix du flow à exécuter",
     )
@@ -156,3 +194,5 @@ if __name__ == "__main__":
         evaluate_flow()
     elif args.flow == "code":
         code_flow()
+    elif args.flow == "api":
+    	api()

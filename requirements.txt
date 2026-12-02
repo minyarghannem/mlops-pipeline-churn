@@ -233,8 +233,3 @@ whenever==0.11.0
 widgetsnbextension==4.0.16
 yarl==1.25.1
 zipp==4.1.2
-prefect
-black
-flake8
-bandit
-pytest
