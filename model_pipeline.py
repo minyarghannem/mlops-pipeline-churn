@@ -10,13 +10,13 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.svm import LinearSVC
 from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
 
-
 import mlflow
 import mlflow.sklearn
 
+# On utilise SQLite car c'est ce que votre interface MLflow utilise (d'après vos logs)
+# Si vous lancez "mlflow server" au lieu de "mlflow ui", vous pouvez remettre l'URL http.
 mlflow.set_tracking_uri("http://127.0.0.1:5000")
 mlflow.set_experiment("churn_prediction")
-
 
 import matplotlib
 matplotlib.use("Agg")
@@ -32,11 +32,11 @@ def prepare_data(filepath: str, test_size: float = 0.2, random_state: int = 42):
 
     # Suppression des colonnes inutiles
     cols_to_drop = ["RowNumber", "CustomerId", "Surname"]
-    df = df.drop(columns=[c for c in cols_to_drop if c in df.columns], errors="ignore")
+    df = df.drop(columns=[c for c in cols_to_drop if c in df.columns], errors='ignore')
 
     # Encodage des variables catégorielles (One-Hot Encoding)
     df = pd.get_dummies(df, columns=["Geography", "Gender"], drop_first=True)
-
+    
     # Séparation X et y
     X = df.drop(columns=["Exited"])
     y = df["Exited"]
@@ -52,9 +52,8 @@ def prepare_data(filepath: str, test_size: float = 0.2, random_state: int = 42):
     X_test_scaled = scaler.transform(X_test)
 
     features = X.columns.tolist()
-    print(
-        f"Données prêtes : {X_train_scaled.shape[0]} lignes d'entraînement, {X_test_scaled.shape[0]} lignes de test."
-    )
+    print(f"Données prêtes : {X_train_scaled.shape[0]} lignes d'entraînement, {X_test_scaled.shape[0]} lignes de test.")
+    
     return X_train_scaled, X_test_scaled, y_train, y_test, scaler, features
 
 
@@ -67,6 +66,7 @@ def train_model(X_train, y_train):
     model = LinearSVC(**params)
     model.fit(X_train, y_train)
 
+    # MLflow logs (nécessite un run actif, géré dans run_training)
     mlflow.log_params(params)
     mlflow.log_param("model_type", "LinearSVC")
 
@@ -115,6 +115,7 @@ def save_model(model, scaler, features, path: str = "model.joblib"):
     mlflow.log_artifact(path)
     print("Modèle sauvegardé avec succès !")
 
+
 def load_model(path: str = "model.joblib"):
     """
     Charge un modèle sauvegardé.
@@ -123,9 +124,21 @@ def load_model(path: str = "model.joblib"):
     data = joblib.load(path)
     return data["model"], data["scaler"], data["features"]
 
-# À la fin de evaluate_model
-ConfusionMatrixDisplay.from_predictions(y_test, y_pred)
-plt.title("Matrice de confusion")
-plt.savefig("confusion_matrix.png")
-plt.close()
-mlflow.log_artifact("confusion_matrix.png", artifact_path="plots")
+
+# Ajout d'une fonction principale pour orchestrer le tout et englober MLflow
+def run_training():
+    """
+    Fonction principale qui exécute tout le pipeline dans un run MLflow.
+    """
+    with mlflow.start_run(run_name="LinearSVC_Pipeline"):
+        # 1. Préparation
+        X_train, X_test, y_train, y_test, scaler, features = prepare_data("Churn_Modelling.csv")
+        
+        # 2. Entraînement
+        model = train_model(X_train, y_train)
+        
+        # 3. Évaluation
+        evaluate_model(model, X_test, y_test)
+        
+        # 4. Sauvegarde
+        save_model(model, scaler, features)
